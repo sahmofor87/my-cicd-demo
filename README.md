@@ -549,6 +549,17 @@ deployment "my-cicd-demo" successfully rolled out
 
 ---
 
+# AI Failure Diagnosis
+
+When the pipeline fails, `.github/workflows/diagnose-failure.yml` asks Claude to read the failed logs and code. It posts the cause and a suggested fix on the pull request, or as an issue for failures on main.
+
+* Requires a repository secret named `ANTHROPIC_API_KEY`
+* The AI job is read-only: it cannot run commands, change code, or access AWS or the self-hosted runner
+* Failures from forks are ignored
+* To diagnose an earlier failure, run the workflow manually from the Actions tab with that run's ID
+
+---
+
 # Kubernetes Validation Commands
 
 Check pods:
@@ -599,7 +610,8 @@ http://localhost:3000
 my-cicd-demo/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml
+│       ├── ci.yml
+│       └── diagnose-failure.yml
 │
 ├── k8s/
 │   ├── deployment.yaml
