@@ -2,126 +2,128 @@ name: CI/CD DevSecOps Pipeline
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
-  actions: read
   contents: read
-  security-events: write
 
 env:
-  JFROG_REGISTRY: trialgctmla.jfrog.io
-  IMAGE_NAME: docker-local/my-cicd-demo
-  K8S_DEPLOYMENT: my-cicd-demo
-  K8S_CONTAINER: my-cicd-demo
+  ECR_REPOSITORY: my-cicd-demo
 
 jobs:
   build-test:
     name: Build and Test Application
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Show files
-        run: ls -la
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
-      - name: Run basic test
+      - name: Smoke test
         run: |
-          echo "Running CI pipeline..."
-          cat app.txt
-          echo "Pipeline completed successfully"
+          set -euo pipefail
+          node app.js > app.log 2>&1 &
+          trap 'echo "--- app log"; cat app.log; kill %1 2>/dev/null || true' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:3000 -o response.txt
+          grep "Hello from CI/CD" response.txt
 
   codeql-analysis:
     name: CodeQL Security Scan
     runs-on: ubuntu-latest
     needs: build-test
-
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
 
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v3
-
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
 
   docker-build-trivy-push:
     name: Build, Scan, and Push Docker Image
     runs-on: ubuntu-latest
-    needs:
-      - build-test
-      - codeql-analysis
-
+    needs: [build-test, codeql-analysis]
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Login to JFrog Artifactory
-        run: |
-          echo "${{ secrets.JFROG_TOKEN }}" | docker login $JFROG_REGISTRY -u "${{ secrets.JFROG_USERNAME }}" --password-stdin
+      - name: Build image
+        run: docker build -t "$ECR_REPOSITORY:$GITHUB_SHA" .
 
-      - name: Build Docker image
-        run: |
-          docker build -t $JFROG_REGISTRY/$IMAGE_NAME:${{ github.sha }} .
-          docker tag $JFROG_REGISTRY/$IMAGE_NAME:${{ github.sha }} $JFROG_REGISTRY/$IMAGE_NAME:latest
-
-      - name: Scan Docker image with Trivy
-        uses: aquasecurity/trivy-action@master
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.JFROG_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          image-ref: my-cicd-demo:${{ github.sha }}
           format: table
           severity: HIGH,CRITICAL
-          exit-code: 0
+          ignore-unfixed: true
+          exit-code: "1"
 
-      - name: Push Docker image to JFrog
+      - name: Configure AWS credentials
+        if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to ECR
+        if: github.event_name == 'push'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push image
+        if: github.event_name == 'push'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          docker push $JFROG_REGISTRY/$IMAGE_NAME:${{ github.sha }}
-          docker push $JFROG_REGISTRY/$IMAGE_NAME:latest
+          docker tag "$ECR_REPOSITORY:$GITHUB_SHA" "$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA"
+          docker push "$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA"
 
-  deploy-to-kubernetes:
-    name: Deploy to Kubernetes
+  deploy-to-minikube:
+    name: Deploy to minikube
+    if: github.event_name == 'push'
     runs-on: self-hosted
     needs: docker-build-trivy-push
-
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Verify Kubernetes cluster
-        run: kubectl get nodes
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Create or update JFrog image pull secret
+      - name: Deploy
         run: |
-          kubectl create secret docker-registry jfrog-regcred \
-            --docker-server=$JFROG_REGISTRY \
-            --docker-username="${{ secrets.JFROG_USERNAME }}" \
-            --docker-password="${{ secrets.JFROG_TOKEN }}" \
+          set -euo pipefail
+          kubectl config use-context minikube
+          kubectl get nodes
+
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+          PASSWORD=$(aws ecr get-login-password)
+
+          kubectl create secret docker-registry ecr-regcred \
+            --docker-server="$REGISTRY" \
+            --docker-username=AWS \
+            --docker-password="$PASSWORD" \
             --dry-run=client -o yaml | kubectl apply -f -
 
-      - name: Apply Kubernetes manifests
-        run: kubectl apply -f k8s/
-
-      - name: Update Kubernetes deployment image
-        run: |
-          kubectl set image deployment/$K8S_DEPLOYMENT $K8S_CONTAINER=$JFROG_REGISTRY/$IMAGE_NAME:${{ github.sha }}
-
-      - name: Verify Kubernetes rollout
-        run: kubectl rollout status deployment/$K8S_DEPLOYMENT
-
-      - name: Show Kubernetes resources
-        run: |
-          kubectl get deployments
-          kubectl get pods -o wide
-          kubectl get svc
+          sed -i "s|IMAGE_PLACEHOLDER|$REGISTRY/$ECR_REPOSITORY:$GITHUB_SHA|" k8s/deployment.yaml
+          kubectl apply -f k8s/
+          kubectl rollout status deployment/my-cicd-demo --timeout=180s
+          kubectl get pods,svc -o wide

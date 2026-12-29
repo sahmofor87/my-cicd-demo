@@ -1,9 +1,6 @@
 # My CI/CD Demo
 
 
-# My CI/CD Demo
-
-
 # Prerequisites
 
 Before running this project, ensure the following tools and accounts are installed and configured.
@@ -26,25 +23,22 @@ Purpose:
 
 ---
 
-### Node.js and npm
+### Node.js
 
 Verify installation:
 
 ```bash
 node -v
-npm -v
 ```
 
 Purpose:
 
 * Run the application
-* Install dependencies
-* Execute automated tests
 
 Recommended Version:
 
 ```text
-Node.js 20.x
+Node.js 24.x
 ```
 
 ---
@@ -62,7 +56,7 @@ Purpose:
 
 * Build container images
 * Run containers locally
-* Push images to JFrog Artifactory
+* Push images to Amazon ECR
 
 ---
 
@@ -82,12 +76,12 @@ Purpose:
 
 ---
 
-### kind (Kubernetes in Docker)
+### minikube
 
 Verify installation:
 
 ```bash
-kind version
+minikube version
 ```
 
 Purpose:
@@ -98,38 +92,43 @@ Purpose:
 Create cluster:
 
 ```bash
-kind create cluster --name dev-cluster
+minikube start --driver=docker
 ```
 
 Verify:
 
 ```bash
-kubectl get nodes
+kubectl --context minikube get nodes
 ```
 
 Expected:
 
 ```text
-NAME                        STATUS   ROLES           AGE
-dev-cluster-control-plane   Ready    control-plane
+NAME       STATUS   ROLES           AGE
+minikube   Ready    control-plane
 ```
 
 ---
 
-### Trivy
+### AWS CLI
 
 Verify installation:
 
 ```bash
-trivy --version
+aws --version
+aws sts get-caller-identity
 ```
 
 Purpose:
 
-* Container image vulnerability scanning
-* Security validation before deployment
+* Create the ECR repository and IAM role
+* Get the ECR login used by Kubernetes during deployment
 
-Example:
+---
+
+### Trivy (optional)
+
+The pipeline runs Trivy for you. Install it only to scan images locally:
 
 ```bash
 trivy image my-cicd-demo:latest
@@ -155,64 +154,39 @@ https://github.com/<username>/my-cicd-demo
 
 ---
 
-### JFrog Artifactory Account
+### AWS Account
 
 Required for:
 
-* Docker image storage
-* Private registry access
-* Artifact management
+* Private Docker image storage in Amazon ECR
+* An IAM role that GitHub Actions assumes through OIDC
 
-Example Registry:
+Example registry:
 
 ```text
-trialgctmla.jfrog.io
-```
-
-Verify login:
-
-```bash
-docker login trialgctmla.jfrog.io
+<account-id>.dkr.ecr.<region>.amazonaws.com
 ```
 
 ---
 
-## GitHub Repository Secrets
+## GitHub Repository Variables
 
-The following secrets must be configured in GitHub:
+Configure these under **Settings > Secrets and variables > Actions > Variables**:
 
-```text
-Repository
-└── Settings
-    └── Secrets and Variables
-        └── Actions
-```
+| Variable Name | Purpose                                   |
+| ------------- | ----------------------------------------- |
+| AWS_REGION    | Region of the ECR repository              |
+| AWS_ROLE_ARN  | IAM role assumed by GitHub Actions (OIDC) |
 
-Required Secrets:
-
-| Secret Name    | Purpose            |
-| -------------- | ------------------ |
-| JFROG_USERNAME | JFrog Username     |
-| JFROG_TOKEN    | JFrog Access Token |
-
-These secrets are used by GitHub Actions to authenticate with JFrog Artifactory.
+No AWS access keys are stored in GitHub.
 
 ---
 
-## Kubernetes Image Pull Secret
+## Self-Hosted Runner
 
-Because the Docker image is stored in a private JFrog registry, Kubernetes requires an image pull secret.
+The deploy job needs a self-hosted GitHub Actions runner on the machine running minikube, because GitHub-hosted runners cannot reach a local cluster.
 
-Create manually:
-
-```bash
-kubectl create secret docker-registry jfrog-regcred \
-  --docker-server=trialgctmla.jfrog.io \
-  --docker-username=<username> \
-  --docker-password=<token>
-```
-
-The CI/CD pipeline can also create or update this secret automatically.
+If this repository is public, require approval for workflow runs from all external contributors. Otherwise a pull request from a fork could run code on the runner machine.
 
 ---
 
@@ -232,22 +206,16 @@ docker ps
 kubectl get nodes
 ```
 
-### Verify kind Cluster
+### Verify minikube Cluster
 
 ```bash
-kind get clusters
+minikube status
 ```
 
-### Verify JFrog Login
+### Verify AWS Access
 
 ```bash
-docker login trialgctmla.jfrog.io
-```
-
-### Verify Trivy
-
-```bash
-trivy --version
+aws sts get-caller-identity
 ```
 
 ### Verify GitHub Access
@@ -267,8 +235,9 @@ Developer Laptop
 ├── Node.js
 ├── Docker
 ├── kubectl
-├── kind
-├── Trivy
+├── minikube
+├── AWS CLI
+├── Self-hosted GitHub runner
 │
 └── GitHub Repository
       │
@@ -277,14 +246,14 @@ Developer Laptop
               ├── Build
               ├── Test
               ├── Trivy Scan
-              ├── Push to JFrog
+              ├── Push to Amazon ECR
               └── Deploy to Kubernetes
 
-Local kind Cluster
+Local minikube Cluster
 │
 └── Application Pods
 
-JFrog Artifactory
+Amazon ECR
 │
 └── Docker Images
 ```
@@ -293,17 +262,17 @@ JFrog Artifactory
 
 * [ ] Git installed
 * [ ] Node.js installed
-* [ ] npm installed
 * [ ] Docker installed and running
 * [ ] kubectl installed
-* [ ] kind installed
-* [ ] Trivy installed
+* [ ] minikube installed
+* [ ] AWS CLI installed and configured
 * [ ] GitHub repository created
 * [ ] GitHub Actions enabled
-* [ ] JFrog Artifactory account configured
-* [ ] GitHub secrets configured
+* [ ] ECR repository created
+* [ ] IAM OIDC provider and role created
+* [ ] GitHub variables configured
+* [ ] Self-hosted runner online
 * [ ] Kubernetes cluster running
-* [ ] Docker image pull secret configured
 
 Once all prerequisites are completed, a simple:
 
@@ -314,7 +283,7 @@ git push origin main
 will automatically trigger the entire DevSecOps pipeline.
 
 
-# CI/CD and DevSecOps Pipeline with GitHub Actions, Trivy, JFrog Artifactory, and Kubernetes
+# CI/CD and DevSecOps Pipeline with GitHub Actions, Trivy, Amazon ECR, and Kubernetes
 
 ## Project Overview
 
@@ -325,9 +294,9 @@ This project demonstrates a complete end-to-end DevSecOps pipeline using:
 * Node.js
 * Docker
 * Trivy Vulnerability Scanner
-* JFrog Artifactory
+* Amazon ECR
 * Kubernetes
-* kind Local Kubernetes Cluster
+* minikube Local Kubernetes Cluster
 
 The pipeline automates the software delivery process from source code commit to Kubernetes deployment while incorporating container security scanning.
 
@@ -346,7 +315,7 @@ Docker Build
     ↓
 Trivy Security Scan
     ↓
-Push Image to JFrog Artifactory
+Push Image to Amazon ECR
     ↓
 Deploy to Kubernetes
     ↓
@@ -381,17 +350,14 @@ Purpose:
 
 # Stage 2: Application Build and Testing
 
-Dependencies are installed:
+The app is started and a smoke test checks its response:
 
 ```bash
-npm install
+node app.js &
+curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:3000 | grep "Hello from CI/CD"
 ```
 
-Application tests are executed:
-
-```bash
-npm test
-```
+CodeQL then scans the source code.
 
 Purpose:
 
@@ -420,13 +386,7 @@ docker build -t my-cicd-demo .
 The image is tagged using the Git commit SHA:
 
 ```text
-trialgctmla.jfrog.io/docker-local/my-cicd-demo:<commit-sha>
-```
-
-Additional tag:
-
-```text
-latest
+<account-id>.dkr.ecr.<region>.amazonaws.com/my-cicd-demo:<commit-sha>
 ```
 
 Benefits:
@@ -444,7 +404,7 @@ Before the image is pushed to the registry, Trivy performs a vulnerability scan.
 Example:
 
 ```bash
-trivy image trialgctmla.jfrog.io/docker-local/my-cicd-demo:<commit-sha>
+trivy image <account-id>.dkr.ecr.<region>.amazonaws.com/my-cicd-demo:<commit-sha>
 ```
 
 Trivy scans:
@@ -478,63 +438,32 @@ MEDIUM: 5
 LOW: 12
 ```
 
-In enterprise environments, the pipeline can be configured to fail if:
-
-```text
-CRITICAL > 0
-```
-
-or
-
-```text
-HIGH > 0
-```
-
-This prevents vulnerable containers from reaching production.
+The pipeline fails if Trivy finds a HIGH or CRITICAL vulnerability that has a fix available. This prevents those images from being pushed or deployed.
 
 ---
 
-# Stage 5: Authentication to JFrog Artifactory
+# Stage 5: Authentication to AWS
 
-GitHub Actions securely authenticates using repository secrets.
+GitHub Actions uses OIDC to assume an IAM role and receives short-lived AWS credentials. The role can only be assumed from the main branch of this repository.
 
-Required GitHub Secrets:
+Required GitHub variables:
 
 ```text
-JFROG_USERNAME
-JFROG_TOKEN
+AWS_REGION
+AWS_ROLE_ARN
 ```
-
-Purpose:
-
-* Secure authentication
-* Prevent credential exposure
-* Support automated image pushes
 
 ---
 
-# Stage 6: Push Image to JFrog Artifactory
+# Stage 6: Push Image to Amazon ECR
 
-After passing security scans, the image is pushed to JFrog Artifactory.
-
-Example:
+After passing the security scan, the image is pushed to a private ECR repository:
 
 ```text
-trialgctmla.jfrog.io/docker-local/my-cicd-demo
+<account-id>.dkr.ecr.<region>.amazonaws.com/my-cicd-demo:<commit-sha>
 ```
 
-JFrog serves as:
-
-* Private container registry
-* Artifact repository
-* Image version store
-* Deployment source
-
-Benefits:
-
-* Secure image storage
-* Version management
-* Enterprise artifact governance
+Pull requests are built, tested and scanned, but not pushed or deployed.
 
 ---
 
@@ -572,31 +501,22 @@ The service provides network access to the application.
 
 # Stage 8: Kubernetes Image Pull Secret
 
-Since JFrog Artifactory is private, Kubernetes must authenticate before pulling images.
-
-The pipeline creates:
+Since the ECR repository is private, Kubernetes must authenticate before pulling images. The pipeline creates or refreshes this secret on each deployment:
 
 ```text
-jfrog-regcred
+ecr-regcred
 ```
 
-Purpose:
-
-* Authenticate Kubernetes to JFrog
-* Enable automated image pulls
-* Secure registry access
+ECR logins expire after 12 hours. If a pod later needs to pull the image again and shows `ImagePullBackOff`, re-run the deploy job.
 
 ---
 
 # Stage 9: Rolling Deployment
 
-The deployment image is updated automatically.
-
-Example:
+The deploy job replaces `IMAGE_PLACEHOLDER` in `k8s/deployment.yaml` with the ECR image for the current commit, then runs:
 
 ```bash
-kubectl set image deployment/my-cicd-demo \
-my-cicd-demo=trialgctmla.jfrog.io/docker-local/my-cicd-demo:<commit-sha>
+kubectl apply -f k8s/
 ```
 
 Benefits:
@@ -679,7 +599,7 @@ http://localhost:3000
 my-cicd-demo/
 ├── .github/
 │   └── workflows/
-│       └── cicd-jfrog-k8s.yml
+│       └── ci.yml
 │
 ├── k8s/
 │   ├── deployment.yaml
@@ -687,11 +607,9 @@ my-cicd-demo/
 │
 ├── app.js
 ├── package.json
-├── package-lock.json
 ├── Dockerfile
-├── README.md
-│
-└── .gitignore
+├── app.txt
+└── README.md
 ```
 
 ---
@@ -705,9 +623,9 @@ my-cicd-demo/
 | Node.js           | Application Runtime              |
 | Docker            | Containerization                 |
 | Trivy             | Container Vulnerability Scanning |
-| JFrog Artifactory | Private Image Registry           |
+| Amazon ECR        | Private Image Registry           |
 | Kubernetes        | Container Orchestration          |
-| kind              | Local Kubernetes Cluster         |
+| minikube          | Local Kubernetes Cluster         |
 | kubectl           | Kubernetes Management            |
 
 ---
@@ -723,7 +641,7 @@ This project demonstrates practical experience with:
 * Container image versioning
 * Trivy vulnerability scanning
 * DevSecOps security integration
-* JFrog Artifactory administration
+* Amazon ECR and IAM OIDC configuration
 * Kubernetes deployments
 * Kubernetes service management
 * Secure registry authentication
@@ -745,17 +663,17 @@ GitHub Actions Triggered
             ↓
 Checkout Source Code
             ↓
-Install Dependencies
+Run Smoke Test
             ↓
-Run Tests
+CodeQL Scan
             ↓
 Build Docker Image
             ↓
 Trivy Vulnerability Scan
             ↓
-Authenticate to JFrog
+Authenticate to AWS
             ↓
-Push Image to Artifactory
+Push Image to ECR
             ↓
 Deploy to Kubernetes
             ↓
@@ -771,13 +689,8 @@ A fully automated DevSecOps pipeline where a simple `git push` performs:
 * Automated testing
 * Container image build
 * Security scanning with Trivy
-* Artifact storage in JFrog Artifactory
+* Artifact storage in Amazon ECR
 * Kubernetes deployment
 * Rollout verification
 
 with no manual deployment steps required.
-
-<<<<<<< HEAD
-
-=======
->>>>>>> 3434084 (Add full DevSecOps pipeline with Kubernetes deployment and READme file)
