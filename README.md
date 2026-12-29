@@ -272,6 +272,7 @@ Amazon ECR
 * [ ] IAM OIDC provider and role created
 * [ ] GitHub variables configured
 * [ ] Self-hosted runner online
+* [ ] ANTHROPIC_API_KEY secret added (for AI failure diagnosis)
 * [ ] Kubernetes cluster running
 
 Once all prerequisites are completed, a simple:
@@ -551,12 +552,51 @@ deployment "my-cicd-demo" successfully rolled out
 
 # AI Failure Diagnosis
 
-When the pipeline fails, `.github/workflows/diagnose-failure.yml` asks Claude to read the failed logs and code. It posts the cause and a suggested fix on the pull request, or as an issue for failures on main.
+When the pipeline fails, a second workflow, `.github/workflows/diagnose-failure.yml`, asks Claude to read the failed logs and code. It then posts the cause, the evidence and a suggested fix.
 
-* Requires a repository secret named `ANTHROPIC_API_KEY`
-* The AI job is read-only: it cannot run commands, change code, or access AWS or the self-hosted runner
-* Failures from forks are ignored
-* To diagnose an earlier failure, run the workflow manually from the Actions tab with that run's ID
+```text
+Pipeline fails
+    ↓
+Collect the failed job logs
+    ↓
+Claude reads the logs and code (read-only)
+    ↓
+A separate job without AI posts the diagnosis
+    ↓
+You review and apply the fix
+```
+
+| Failure                    | Where the diagnosis appears         |
+| -------------------------- | ----------------------------------- |
+| On an open pull request    | Comment on the pull request         |
+| On main                    | GitHub issue                        |
+| Manual run of the workflow | Summary page of the workflow run    |
+
+## Setup
+
+1. Create an API key at https://platform.claude.com and set a monthly spending limit.
+2. In GitHub, open **Settings > Secrets and variables > Actions > Secrets** and add the key as a repository secret named `ANTHROPIC_API_KEY`.
+3. Merge the workflow into main. GitHub only runs this type of workflow from the default branch.
+
+Each diagnosis is set to stop at about $1 of API usage.
+
+## Diagnose an Earlier Failure
+
+1. Open the failed pipeline run and copy the number at the end of its URL.
+2. Go to **Actions > Diagnose Pipeline Failure > Run workflow** and enter that number.
+3. Open the finished run to read the diagnosis on its summary page.
+
+## Safety Limits
+
+* The AI job can only read files. It cannot run commands or change code.
+* It has no access to AWS, minikube or the self-hosted runner.
+* Failures from forks are ignored.
+* It never merges or deploys anything.
+
+## Limitations
+
+* If the self-hosted runner is offline, the deploy job waits in the queue. The diagnosis does not start until the run fails.
+* Suggested fixes are written by AI. Check them before applying them.
 
 ---
 
@@ -639,6 +679,7 @@ my-cicd-demo/
 | Kubernetes        | Container Orchestration          |
 | minikube          | Local Kubernetes Cluster         |
 | kubectl           | Kubernetes Management            |
+| Claude            | AI Diagnosis of Failed Runs      |
 
 ---
 
