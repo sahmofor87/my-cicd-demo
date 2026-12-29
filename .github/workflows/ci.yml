@@ -19,11 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
       - name: Smoke test
         run: |
-          node app.js &
-          sleep 2
-          curl -fsS http://localhost:3000 | grep "Hello from CI/CD"
+          set -euo pipefail
+          node app.js > app.log 2>&1 &
+          trap 'echo "--- app log"; cat app.log; kill %1 2>/dev/null || true' EXIT
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:3000 -o response.txt
+          grep "Hello from CI/CD" response.txt
 
   codeql-analysis:
     name: CodeQL Security Scan

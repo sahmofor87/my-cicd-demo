@@ -354,7 +354,7 @@ The app is started and a smoke test checks its response:
 
 ```bash
 node app.js &
-curl -fsS http://localhost:3000 | grep "Hello from CI/CD"
+curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:3000 | grep "Hello from CI/CD"
 ```
 
 CodeQL then scans the source code.
