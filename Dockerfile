@@ -1,5 +1,8 @@
 FROM node:24-alpine
 
+# Install Alpine security fixes released after the base image was built
+RUN apk upgrade --no-cache
+
 WORKDIR /app
 
 # The app has no npm dependencies, so only its own files are needed
