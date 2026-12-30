@@ -52,7 +52,7 @@ jobs:
           fi
 
       # The trusted default branch goes in the workspace root
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -92,7 +92,7 @@ jobs:
           rm run.json jobs.json
 
       # The code that failed goes in a subfolder. It is only read, never run.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.logs.outputs.head_sha }}
           path: failed-code

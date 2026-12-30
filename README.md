@@ -441,6 +441,8 @@ LOW: 12
 
 The pipeline fails if Trivy finds a HIGH or CRITICAL vulnerability that has a fix available. This prevents those images from being pushed or deployed.
 
+Before the image is built, Trivy also checks the Dockerfile and the files in `k8s/` for insecure settings. HIGH or CRITICAL findings stop the pipeline.
+
 ---
 
 # Stage 5: Authentication to AWS
@@ -497,6 +499,20 @@ The deployment defines:
 * Labels and selectors
 
 The service provides network access to the application.
+
+Security settings in the deployment:
+
+* Runs as a non-root user with all Linux capabilities dropped
+* Read-only container file system
+* No Kubernetes API token in the pods
+* CPU and memory limits
+* Readiness and liveness checks
+
+---
+
+# Pinned GitHub Actions
+
+Every action in the workflows is pinned to an exact commit, with its version in a comment. This prevents a changed or hijacked tag from altering the pipeline. To update an action, replace both the commit and the version comment.
 
 ---
 
