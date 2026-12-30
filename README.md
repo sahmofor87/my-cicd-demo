@@ -272,6 +272,7 @@ Amazon ECR
 * [ ] IAM OIDC provider and role created
 * [ ] GitHub variables configured
 * [ ] Self-hosted runner online
+* [ ] ANTHROPIC_API_KEY secret added (for AI failure diagnosis)
 * [ ] Kubernetes cluster running
 
 Once all prerequisites are completed, a simple:
@@ -440,6 +441,8 @@ LOW: 12
 
 The pipeline fails if Trivy finds a HIGH or CRITICAL vulnerability that has a fix available. This prevents those images from being pushed or deployed.
 
+Before the image is built, Trivy also checks the Dockerfile and the files in `k8s/` for insecure settings. HIGH or CRITICAL findings stop the pipeline.
+
 ---
 
 # Stage 5: Authentication to AWS
@@ -497,6 +500,20 @@ The deployment defines:
 
 The service provides network access to the application.
 
+Security settings in the deployment:
+
+* Runs as a non-root user with all Linux capabilities dropped
+* Read-only container file system
+* No Kubernetes API token in the pods
+* CPU and memory limits
+* Readiness and liveness checks
+
+---
+
+# Pinned GitHub Actions
+
+Every action in the workflows is pinned to an exact commit, with its version in a comment. This prevents a changed or hijacked tag from altering the pipeline. To update an action, replace both the commit and the version comment.
+
 ---
 
 # Stage 8: Kubernetes Image Pull Secret
@@ -546,6 +563,56 @@ Success Criteria:
 ```text
 deployment "my-cicd-demo" successfully rolled out
 ```
+
+---
+
+# AI Failure Diagnosis
+
+When the pipeline fails, a second workflow, `.github/workflows/diagnose-failure.yml`, asks Claude to read the failed logs and code. It then posts the cause, the evidence and a suggested fix.
+
+```text
+Pipeline fails
+    ↓
+Collect the failed job logs
+    ↓
+Claude reads the logs and code (read-only)
+    ↓
+A separate job without AI posts the diagnosis
+    ↓
+You review and apply the fix
+```
+
+| Failure                    | Where the diagnosis appears         |
+| -------------------------- | ----------------------------------- |
+| On an open pull request    | Comment on the pull request         |
+| On main                    | GitHub issue                        |
+| Manual run of the workflow | Summary page of the workflow run    |
+
+## Setup
+
+1. Create an API key at https://platform.claude.com and set a monthly spending limit.
+2. In GitHub, open **Settings > Secrets and variables > Actions > Secrets** and add the key as a repository secret named `ANTHROPIC_API_KEY`.
+3. Merge the workflow into main. GitHub only runs this type of workflow from the default branch.
+
+Each diagnosis is set to stop at about $1 of API usage.
+
+## Diagnose an Earlier Failure
+
+1. Open the failed pipeline run and copy the number at the end of its URL.
+2. Go to **Actions > Diagnose Pipeline Failure > Run workflow** and enter that number.
+3. Open the finished run to read the diagnosis on its summary page.
+
+## Safety Limits
+
+* The AI job can only read files. It cannot run commands or change code.
+* It has no access to AWS, minikube or the self-hosted runner.
+* Failures from forks are ignored.
+* It never merges or deploys anything.
+
+## Limitations
+
+* If the self-hosted runner is offline, the deploy job waits in the queue. The diagnosis does not start until the run fails.
+* Suggested fixes are written by AI. Check them before applying them.
 
 ---
 
@@ -599,7 +666,8 @@ http://localhost:3000
 my-cicd-demo/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml
+│       ├── ci.yml
+│       └── diagnose-failure.yml
 │
 ├── k8s/
 │   ├── deployment.yaml
@@ -627,6 +695,7 @@ my-cicd-demo/
 | Kubernetes        | Container Orchestration          |
 | minikube          | Local Kubernetes Cluster         |
 | kubectl           | Kubernetes Management            |
+| Claude            | AI Diagnosis of Failed Runs      |
 
 ---
 
